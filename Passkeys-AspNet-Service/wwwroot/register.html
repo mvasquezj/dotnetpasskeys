@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Register - Passkeys demo</title>
+</head>
+<body>
+  <h1>Create an account</h1>
+  <nav>
+    <a href="/">Home</a>
+    <a href="/login.html">Sign in</a>
+  </nav>
+  
+  <form id="passwordless-form">
+    <h2>Passwordless (passkey only)</h2>
+    <input type="text" id="pl-username" placeholder="Username" autocomplete="username" required />
+    <button type="submit">Create account with a passkey</button>
+  </form>
+
+  <div id="status"></div>
+
+  <script src="/js/passkeys.js"></script>
+  <script>
+    const status = document.getElementById('status');
+    const log = (msg) => { status.textContent = msg; };
+    
+    document.getElementById('passwordless-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = document.getElementById('pl-username').value;
+
+      const createResponse = await fetch('/account/register-passwordless', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username }),
+      });
+
+      if (!createResponse.ok) {
+        log(`Account creation failed: ${await createResponse.text()}`);
+        return;
+      }
+
+      try {
+        await registerPasskey();
+        log(`Passwordless account "${username}" created with a passkey. You can sign in with it now.`);
+      } catch (err) {
+        log(`Account created, but the passkey ceremony failed: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>
