@@ -79,27 +79,36 @@ app.UseAuthorization();
 // Password sign-up/sign-in stay in the picture for the "add a passkey to an
 // existing account" scenario, and as a fallback if a user loses their authenticator.
 
-app.MapPost("/account/register", async (
-    [FromBody] RegisterRequest request,
+// ----- Passkey sign-in (assertion) -----
+app.MapPost("/account/passkey-request-options", async (
     UserManager<ApplicationUser> userManager,
-    SignInManager<ApplicationUser> signInManager) =>
+    SignInManager<ApplicationUser> signInManager,
+    string? username) =>
 {
-    var user = new ApplicationUser { UserName = request.Username, Email = request.Username };
-    var result = await userManager.CreateAsync(user, request.Password);
-    if (!result.Succeeded)
-        return Results.BadRequest(result.Errors);
+    // A null user here is what makes username-less / conditional UI sign-in work -
+    // the browser resolves which discoverable credential to use, not the server.
+    var user = string.IsNullOrEmpty(username)
+        ? null
+        : await userManager.FindByNameAsync(username);
 
-    await signInManager.SignInAsync(user, isPersistent: false);
-    return Results.Ok();
+    var optionsJson = await signInManager.MakePasskeyRequestOptionsAsync(user);
+    return TypedResults.Content(optionsJson, contentType: "application/json");
 });
 
-app.MapPost("/account/login", async (
-    [FromBody] LoginRequest request,
-    SignInManager<ApplicationUser> signInManager) =>
+app.MapPost("/account/passkey-signin", async (
+    SignInManager<ApplicationUser> signInManager,
+    [FromBody] string credentialJson) =>
 {
-    var result = await signInManager.PasswordSignInAsync(
-        request.Username, request.Password, isPersistent: false, lockoutOnFailure: false);
-    return result.Succeeded ? Results.Ok() : Results.Unauthorized();
+    try
+    {
+        var result = await signInManager.PasskeySignInAsync(credentialJson);
+        return result.Succeeded ? Results.Ok() : Results.Unauthorized();
+    }
+    catch (InvalidOperationException)
+    {
+        // No matching ceremony state cookie - see the comment on /account/passkey-register.
+        return Results.Unauthorized();
+    }
 });
 
 app.MapPost("/account/logout", async (SignInManager<ApplicationUser> signInManager) =>
@@ -108,6 +117,8 @@ app.MapPost("/account/logout", async (SignInManager<ApplicationUser> signInManag
     return Results.Ok();
 });
 
+
+// ----- Passkey registration (attestation) -----
 // Passwordless account creation: only a username, no password at all. We sign the
 // user in right away so the passkey-options endpoint below has a principal to
 // attach the new credential to - there's no password to fall back on otherwise.
@@ -124,16 +135,6 @@ app.MapPost("/account/register-passwordless", async (
     await signInManager.SignInAsync(user, isPersistent: false);
     return Results.Ok();
 });
-
-app.MapGet("/account/me", (HttpContext context) =>
-{
-    if (context.User.Identity?.IsAuthenticated != true)
-        return Results.Unauthorized();
-
-    return Results.Ok(new { username = context.User.Identity.Name });
-}).RequireAuthorization();
-
-// ----- Passkey registration (attestation) -----
 
 app.MapPost("/account/passkey-options", async (
     HttpContext context,
@@ -188,41 +189,6 @@ app.MapPost("/account/passkey-register", async (
     return addResult.Succeeded ? Results.Ok() : Results.BadRequest("Failed to store passkey");
 }).RequireAuthorization();
 
-// ----- Passkey sign-in (assertion) -----
-
-app.MapPost("/account/passkey-request-options", async (
-    UserManager<ApplicationUser> userManager,
-    SignInManager<ApplicationUser> signInManager,
-    string? username) =>
-{
-    // A null user here is what makes username-less / conditional UI sign-in work -
-    // the browser resolves which discoverable credential to use, not the server.
-    var user = string.IsNullOrEmpty(username)
-        ? null
-        : await userManager.FindByNameAsync(username);
-
-    var optionsJson = await signInManager.MakePasskeyRequestOptionsAsync(user);
-    return TypedResults.Content(optionsJson, contentType: "application/json");
-});
-
-app.MapPost("/account/passkey-signin", async (
-    SignInManager<ApplicationUser> signInManager,
-    [FromBody] string credentialJson) =>
-{
-    try
-    {
-        var result = await signInManager.PasskeySignInAsync(credentialJson);
-        return result.Succeeded ? Results.Ok() : Results.Unauthorized();
-    }
-    catch (InvalidOperationException)
-    {
-        // No matching ceremony state cookie - see the comment on /account/passkey-register.
-        return Results.Unauthorized();
-    }
-});
-
 app.Run();
 
-record RegisterRequest(string Username, string Password);
-record LoginRequest(string Username, string Password);
 record RegisterPasswordlessRequest(string Username);
