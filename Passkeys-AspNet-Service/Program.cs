@@ -31,17 +31,20 @@ builder.Services
 // Drives the WebAuthn ceremony. See the blog post for why ServerDomain should be
 // set explicitly in production instead of relying on Host-header inference.
 
+// Drives the WebAuthn ceremony. See the blog post for why ServerDomain should be
+// set explicitly in production instead of relying on Host-header inference.
+builder.Services.Configure<IdentityPasskeyOptions>(options =>
+{
+    options.ServerDomain = builder.Configuration["Passkeys:ServerDomain"];
+    options.AuthenticatorTimeout = TimeSpan.FromMinutes(3);
+    options.ChallengeSize = 64;
+    options.UserVerificationRequirement = "required";
+    options.ResidentKeyRequirement = "preferred";
+});
+
 builder.Services.AddAuthorization();
 
-builder.Services.ConfigureApplicationCookie(opbuilder.Services.Configure<IdentityPasskeyOptions>(options =>
-                                              {
-                                                  options.ServerDomain = builder.Configuration["Passkeys:ServerDomain"];
-                                                  options.AuthenticatorTimeout = TimeSpan.FromMinutes(3);
-                                                  options.ChallengeSize = 64;
-                                                  options.UserVerificationRequirement = "required";
-                                                  options.ResidentKeyRequirement = "preferred";
-                                              });
-tions =>
+builder.Services.ConfigureApplicationCookie(options =>
 {
     // JSON endpoints, not a login page redirect - return status codes instead of a 302.
     options.Events.OnRedirectToLogin = context =>
@@ -55,6 +58,7 @@ tions =>
         return Task.CompletedTask;
     };
 });
+
 
 var app = builder.Build();
 
